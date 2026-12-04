@@ -1,6 +1,6 @@
 {
-  "version": "20261126200343",
-  "updatedAt": "2026-11-29T12:50:04.092Z",
+  "version": "20261203212642",
+  "updatedAt": "2026-12-04T04:43:38.459Z",
   "sharedBundles": [
     {
       "name": "petanimpackage_share_assets_flashtools_resources_materials_generated",
@@ -37437,6 +37437,14 @@
       "mirrored": true
     },
     {
+      "id": 4973,
+      "kind": "swf",
+      "name": "ppets_4973",
+      "path": "21c7ed33b1df0cb8c9c276183e25d819",
+      "fileSize": 8180036,
+      "mirrored": true
+    },
+    {
       "id": 4995,
       "kind": "swf",
       "name": "ppets_4995",
@@ -44816,6 +44824,22 @@
       "name": "ppets_1400893",
       "path": "38f28d8be71d23981e99b63014245a46",
       "fileSize": 16714919,
+      "mirrored": true
+    },
+    {
+      "id": 1400895,
+      "kind": "swf",
+      "name": "ppets_1400895",
+      "path": "36c97bb209e0ca5dab0f54d6194dc8fe",
+      "fileSize": 8837137,
+      "mirrored": true
+    },
+    {
+      "id": 1400896,
+      "kind": "swf",
+      "name": "ppets_1400896",
+      "path": "573915573f961ed8ac398745e21a1b4d",
+      "fileSize": 16819501,
       "mirrored": true
     },
     {
