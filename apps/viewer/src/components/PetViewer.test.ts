@@ -87,8 +87,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-describe("PetViewer mobile floating export button", () => {
-  it("renders export button as a floating button on the canvas stage instead of inside the controls menu on mobile", async () => {
+describe("PetViewer mobile export UI", () => {
+  it("moves both animation and SWF export into the mobile ExportModal triggered by the floating button", async () => {
     const container = await mountViewer(true);
 
     const canvasStage = container.querySelector(".canvas-stage");
@@ -96,15 +96,16 @@ describe("PetViewer mobile floating export button", () => {
       "button.mobile-export-fab",
     );
     expect(fab).not.toBeNull();
-    expect(fab?.getAttribute("aria-label")).toBe("导出动画");
+    expect(fab?.getAttribute("aria-label")).toBe("导出");
 
     const controls = container.querySelector("aside.controls");
     expect(controls).not.toBeNull();
     expect(controls?.querySelector("button.export-open-btn")).toBeNull();
-    const controlsAnimExportBtns = Array.from(
+    expect(controls?.querySelector('form[aria-label="SWF 导出"]')).toBeNull();
+    const controlsExportBtns = Array.from(
       controls?.querySelectorAll("button") ?? [],
-    ).filter((btn) => btn.textContent?.trim() === "导出动画");
-    expect(controlsAnimExportBtns).toHaveLength(0);
+    ).filter((btn) => btn.textContent?.includes("导出"));
+    expect(controlsExportBtns).toHaveLength(0);
 
     // Collapsing the mobile controls menu keeps the floating export button visible
     // and does not duplicate an export button inside the collapsed bar.
@@ -126,22 +127,51 @@ describe("PetViewer mobile floating export button", () => {
       canvasStage?.querySelector("button.mobile-export-fab"),
     ).not.toBeNull();
 
-    // Clicking the floating button opens the ExportModal.
+    // Clicking the floating button opens the ExportModal with animation + SWF tabs.
     fab!.click();
     await nextTick();
     const modal = document.body.querySelector('.export-modal[role="dialog"]');
     expect(modal).not.toBeNull();
     expect(modal?.querySelector("#export-modal-title")?.textContent).toBe(
-      "导出动画",
+      "导出",
     );
+
+    const tabs = Array.from(
+      modal?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [],
+    );
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual([
+      "导出动画",
+      "导出 SWF",
+    ]);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+    expect(
+      modal?.querySelector<HTMLElement>(".export-swf-panel")?.style.display,
+    ).toBe("none");
+
+    // Switching to the SWF tab reveals SWF export controls inside the modal.
+    tabs[1]!.click();
+    await nextTick();
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(
+      modal?.querySelector<HTMLElement>(".export-swf-panel")?.style.display,
+    ).not.toBe("none");
+    expect(modal?.querySelector('form[aria-label="SWF 导出"]')).not.toBeNull();
+    expect(
+      Array.from(
+        modal?.querySelectorAll(".export-modal-footer button") ?? [],
+      ).map((b) => b.textContent?.trim()),
+    ).toEqual(["关闭"]);
   });
 
-  it("does not render the mobile floating export button on desktop", async () => {
+  it("keeps desktop export controls and SWF export inside the controls panel", async () => {
     const container = await mountViewer(false);
 
     expect(container.querySelector("button.mobile-export-fab")).toBeNull();
     expect(
       container.querySelector("aside.controls .export-group"),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('aside.controls form[aria-label="SWF 导出"]'),
     ).not.toBeNull();
   });
 });

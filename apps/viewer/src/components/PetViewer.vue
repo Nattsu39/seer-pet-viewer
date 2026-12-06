@@ -467,8 +467,8 @@ defineExpose({ fitView });
         v-if="isMobile"
         type="button"
         class="mobile-export-fab"
-        aria-label="导出动画"
-        title="导出动画"
+        aria-label="导出"
+        title="导出"
         :disabled="exporting"
         @click="openMobileExport"
       >
@@ -662,9 +662,10 @@ defineExpose({ fitView });
           </form>
 
           <SwfExportControls
+            v-if="!isMobile"
             :pet="pet"
             :disabled="exporting"
-            :compact="toolbarPosition === 'bottom' && !isMobile"
+            :compact="toolbarPosition === 'bottom'"
           />
 
           <section
@@ -743,6 +744,7 @@ defineExpose({ fitView });
     <ExportModal
       v-if="isMobile"
       :open="showExportModal"
+      :pet="pet"
       :exporting="exporting"
       :export-error="exportError"
       :export-notice="exportNotice"
