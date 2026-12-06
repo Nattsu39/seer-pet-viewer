@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useViewerSettings } from "../composables/useViewerSettings";
 import { lockBodyScroll, unlockBodyScroll } from "../lib/bodyScrollLock";
 
-defineProps<{
+const props = defineProps<{
   petLoaded: boolean;
   sharedMaterialBundleName: string;
   /** 战斗布局模式下工具栏位置无效果，禁用切换按钮 */
@@ -20,6 +20,7 @@ const emit = defineEmits<{
 }>();
 
 const {
+  themePreference,
   themeLabel,
   nextThemeLabel,
   toolbarLabel,
@@ -31,6 +32,33 @@ const {
 const showInfoMenu = ref(false);
 const showMobileMenu = ref(false);
 const infoMenuRef = ref<HTMLElement | null>(null);
+const titleViewportRef = ref<HTMLElement | null>(null);
+const titleTextRef = ref<HTMLElement | null>(null);
+const titleOverflowPx = ref(0);
+let titleResizeObserver: ResizeObserver | null = null;
+
+const titleScrollStyle = computed(() => {
+  if (!isMobile.value || titleOverflowPx.value <= 0) return undefined;
+  const duration = Math.max(
+    4,
+    Number((titleOverflowPx.value / 24 + 2.4).toFixed(2)),
+  );
+  return {
+    "--title-scroll-distance": `-${titleOverflowPx.value}px`,
+    "--title-scroll-duration": `${duration}s`,
+  } as Record<string, string>;
+});
+
+function updateTitleOverflow() {
+  if (!isMobile.value || !titleViewportRef.value || !titleTextRef.value) {
+    titleOverflowPx.value = 0;
+    return;
+  }
+  const overflow = Math.ceil(
+    titleTextRef.value.scrollWidth - titleViewportRef.value.clientWidth,
+  );
+  titleOverflowPx.value = Math.max(0, overflow);
+}
 
 function toggleInfoMenu(e: MouseEvent) {
   e.stopPropagation();
@@ -64,9 +92,27 @@ watch(showMobileMenu, (open) => {
   else unlockBodyScroll();
 });
 
-onMounted(() => document.addEventListener("click", onDocClick));
+watch([isMobile, () => props.petLoaded], () => {
+  void nextTick(updateTitleOverflow);
+});
+
+onMounted(() => {
+  document.addEventListener("click", onDocClick);
+  updateTitleOverflow();
+  if (typeof ResizeObserver !== "undefined") {
+    titleResizeObserver = new ResizeObserver(updateTitleOverflow);
+    if (titleViewportRef.value) {
+      titleResizeObserver.observe(titleViewportRef.value);
+    }
+    if (titleTextRef.value) {
+      titleResizeObserver.observe(titleTextRef.value);
+    }
+  }
+});
 onUnmounted(() => {
   document.removeEventListener("click", onDocClick);
+  titleResizeObserver?.disconnect();
+  titleResizeObserver = null;
   if (showMobileMenu.value) unlockBodyScroll();
 });
 </script>
@@ -75,7 +121,16 @@ onUnmounted(() => {
   <header class="header">
     <div class="header-brand">
       <div class="header-title-row">
-        <h1>坚果的赛尔号精灵动画查看器</h1>
+        <h1
+          ref="titleViewportRef"
+          class="header-title"
+          :class="{ scrolling: isMobile && titleOverflowPx > 0 }"
+          :style="titleScrollStyle"
+        >
+          <span ref="titleTextRef" class="header-title-text"
+            >坚果的赛尔号精灵动画查看器</span
+          >
+        </h1>
         <div ref="infoMenuRef" class="info-menu">
           <button
             type="button"
@@ -115,11 +170,71 @@ onUnmounted(() => {
     <div class="header-actions">
       <button
         type="button"
-        class="header-btn btn-setting"
+        class="header-btn btn-setting theme-icon-btn"
+        :aria-label="`切换主题（当前：${themeLabel}，下次：${nextThemeLabel}）`"
         :title="`切换主题（当前：${themeLabel}，下次：${nextThemeLabel}）`"
+        :data-theme-preference="themePreference"
         @click="emit('cycleTheme')"
       >
-        {{ themeLabel }}
+        <svg
+          v-if="themePreference === 'light'"
+          class="theme-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="10"
+            cy="10"
+            r="3.75"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <path
+            d="M10 2.25v2m0 11.5v2M2.25 10h2m11.5 0h2M4.52 4.52l1.41 1.41m8.14 8.14 1.41 1.41M15.48 4.52l-1.41 1.41m-8.14 8.14-1.41 1.41"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
+        </svg>
+        <svg
+          v-else-if="themePreference === 'dark'"
+          class="theme-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M16.25 12.2A6.5 6.5 0 0 1 7.8 3.75a6.5 6.5 0 1 0 8.45 8.45Z"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <svg
+          v-else
+          class="theme-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect
+            x="2.75"
+            y="3.75"
+            width="14.5"
+            height="10"
+            rx="1.75"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <path
+            d="M7.25 16.5h5.5M10 13.75v2.75"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
+        </svg>
       </button>
 
       <button
@@ -200,11 +315,11 @@ onUnmounted(() => {
         <button
           type="button"
           class="header-btn btn-setting"
-          aria-label="打开菜单"
+          title="导入资源"
           :aria-expanded="showMobileMenu"
           @click="toggleMobileMenu"
         >
-          菜单
+          导入
         </button>
       </template>
     </div>
@@ -325,10 +440,15 @@ onUnmounted(() => {
   min-width: 0;
 }
 
-.header h1 {
+.header-title {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 600;
+  min-width: 0;
+}
+
+.header-title-text {
+  display: inline-block;
 }
 
 .info-menu {
@@ -515,6 +635,35 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+.header-btn.theme-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+
+.theme-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+@keyframes header-title-scroll {
+  0%,
+  15% {
+    transform: translateX(0);
+  }
+  45%,
+  65% {
+    transform: translateX(var(--title-scroll-distance, 0px));
+  }
+  95%,
+  100% {
+    transform: translateX(0);
+  }
+}
+
 @media (max-width: 768px) {
   .header {
     padding: 10px 12px;
@@ -522,20 +671,59 @@ onUnmounted(() => {
     padding-left: max(12px, env(safe-area-inset-left));
     padding-right: max(12px, env(safe-area-inset-right));
     flex-wrap: nowrap;
+    gap: 8px;
   }
 
-  .header h1 {
+  .header-title-row {
+    width: 100%;
+  }
+
+  .header-title {
+    flex: 0 1 auto;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
     font-size: 0.95rem;
     line-height: 1.3;
   }
 
+  .header-title.scrolling .header-title-text {
+    animation: header-title-scroll var(--title-scroll-duration, 6s) ease-in-out
+      infinite;
+    will-change: transform;
+  }
+
   .header-actions {
     flex-wrap: nowrap;
+    gap: 6px;
   }
 
   .header-btn.btn-setting {
     min-height: 40px;
     padding: 8px 12px;
+  }
+
+  .header-btn.theme-icon-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  .header-title.scrolling {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .header-title.scrolling::-webkit-scrollbar {
+    display: none;
+  }
+
+  .header-title.scrolling .header-title-text {
+    animation: none;
   }
 }
 </style>

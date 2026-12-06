@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
+import SwfExportControls from "./SwfExportControls.vue";
+import type { PetClip } from "../composables/usePetLoader";
 import type {
   ExportScale,
   ViewerExportFormat,
 } from "../composables/useAnimationExport";
 import { useVisualViewportBottomInset } from "../composables/useVisualViewportBottomInset";
 
-defineProps<{
+const props = defineProps<{
   open: boolean;
+  pet?: PetClip;
   exporting: boolean;
   exportError: string | null;
   exportNotice: string | null;
@@ -30,6 +33,25 @@ const emit = defineEmits<{
   "update:exportBackground": [value: boolean];
 }>();
 
+const activeTab = ref<"animation" | "swf">("animation");
+const swfExporting = ref(false);
+const busy = computed(() => props.exporting || swfExporting.value);
+
+watch(
+  () => props.open,
+  (open) => {
+    if (!open) swfExporting.value = false;
+  },
+);
+
+watch(
+  () => props.pet,
+  () => {
+    activeTab.value = "animation";
+    swfExporting.value = false;
+  },
+);
+
 const { bottomInset } = useVisualViewportBottomInset();
 const modalStyle = computed(
   () =>
@@ -44,7 +66,7 @@ const modalStyle = computed(
     <div
       v-if="open"
       class="export-modal-backdrop"
-      @click="!exporting && emit('close')"
+      @click="!busy && emit('close')"
     >
       <div
         class="export-modal"
@@ -55,97 +77,145 @@ const modalStyle = computed(
         @click.stop
       >
         <header class="export-modal-header">
-          <h2 id="export-modal-title">导出动画</h2>
+          <h2 id="export-modal-title">{{ pet ? "导出" : "导出动画" }}</h2>
           <button
             type="button"
             class="export-modal-close"
             aria-label="关闭"
-            :disabled="exporting"
+            :disabled="busy"
             @click="emit('close')"
           >
             ×
           </button>
         </header>
 
-        <div class="export-modal-body">
-          <label class="export-field">
-            <span>格式</span>
-            <select
-              :value="exportFormat"
-              :disabled="exporting"
-              @change="
-                emit(
-                  'update:exportFormat',
-                  ($event.target as HTMLSelectElement)
-                    .value as ViewerExportFormat,
-                )
-              "
-            >
-              <option value="webp">WebP</option>
-              <option value="gif">GIF</option>
-              <option value="mp4" :disabled="!!mp4UnavailableReason">
-                MP4
-              </option>
-              <option value="png-sequence">PNG（序列帧）</option>
-            </select>
-          </label>
-          <label class="export-field">
-            <span>缩放</span>
-            <select
-              :value="exportScale"
-              :disabled="exporting"
-              @change="
-                emit(
-                  'update:exportScale',
-                  Number(
-                    ($event.target as HTMLSelectElement).value,
-                  ) as ExportScale,
-                )
-              "
-            >
-              <option :value="0.25">0.25×</option>
-              <option :value="0.5">0.5×</option>
-              <option :value="1">1×</option>
-              <option :value="2">2×</option>
-              <option :value="3">3×</option>
-            </select>
-          </label>
-          <label v-if="exportFormat !== 'mp4'" class="export-check">
-            <input
-              type="checkbox"
-              :checked="exportBackground"
-              :disabled="exporting"
-              @change="
-                emit(
-                  'update:exportBackground',
-                  ($event.target as HTMLInputElement).checked,
-                )
-              "
-            />
-            <span>导出当前背景色</span>
-          </label>
-          <small
-            >导出画幅最长边上限
-            {{ exportMaxSide }}px；超出部分会裁剪，精灵倍率不变。</small
+        <div
+          v-if="pet"
+          class="export-modal-tabs"
+          role="tablist"
+          aria-label="导出类型"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === 'animation'"
+            :class="{ active: activeTab === 'animation' }"
+            :disabled="busy"
+            @click="activeTab = 'animation'"
           >
-          <p v-if="exportNotice" class="export-modal-notice" role="status">
-            {{ exportNotice }}
-          </p>
-          <p v-if="exportError" class="export-modal-error">{{ exportError }}</p>
+            导出动画
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === 'swf'"
+            :class="{ active: activeTab === 'swf' }"
+            :disabled="busy"
+            @click="activeTab = 'swf'"
+          >
+            导出 SWF
+          </button>
+        </div>
+
+        <div class="export-modal-body">
+          <div
+            v-show="!pet || activeTab === 'animation'"
+            class="export-tab-panel"
+          >
+            <label class="export-field">
+              <span>格式</span>
+              <select
+                :value="exportFormat"
+                :disabled="busy"
+                @change="
+                  emit(
+                    'update:exportFormat',
+                    ($event.target as HTMLSelectElement)
+                      .value as ViewerExportFormat,
+                  )
+                "
+              >
+                <option value="webp">WebP</option>
+                <option value="gif">GIF</option>
+                <option value="mp4" :disabled="!!mp4UnavailableReason">
+                  MP4
+                </option>
+                <option value="png-sequence">PNG（序列帧）</option>
+              </select>
+            </label>
+            <label class="export-field">
+              <span>缩放</span>
+              <select
+                :value="exportScale"
+                :disabled="busy"
+                @change="
+                  emit(
+                    'update:exportScale',
+                    Number(
+                      ($event.target as HTMLSelectElement).value,
+                    ) as ExportScale,
+                  )
+                "
+              >
+                <option :value="0.25">0.25×</option>
+                <option :value="0.5">0.5×</option>
+                <option :value="1">1×</option>
+                <option :value="2">2×</option>
+                <option :value="3">3×</option>
+              </select>
+            </label>
+            <label v-if="exportFormat !== 'mp4'" class="export-check">
+              <input
+                type="checkbox"
+                :checked="exportBackground"
+                :disabled="busy"
+                @change="
+                  emit(
+                    'update:exportBackground',
+                    ($event.target as HTMLInputElement).checked,
+                  )
+                "
+              />
+              <span>导出当前背景色</span>
+            </label>
+            <small
+              >导出画幅最长边上限
+              {{ exportMaxSide }}px；超出部分会裁剪，精灵倍率不变。</small
+            >
+            <p v-if="exportNotice" class="export-modal-notice" role="status">
+              {{ exportNotice }}
+            </p>
+            <p v-if="exportError" class="export-modal-error">
+              {{ exportError }}
+            </p>
+          </div>
+
+          <div
+            v-if="pet"
+            v-show="activeTab === 'swf'"
+            class="export-tab-panel export-swf-panel"
+          >
+            <SwfExportControls
+              :pet="pet"
+              :disabled="exporting"
+              @exporting-change="swfExporting = $event"
+            />
+          </div>
         </div>
 
         <footer class="export-modal-footer">
           <button
             type="button"
-            :disabled="exporting && !canCancelExport"
+            :disabled="busy && !canCancelExport"
             @click="canCancelExport ? emit('cancel-export') : emit('close')"
           >
             {{ canCancelExport ? "取消导出" : "关闭" }}
           </button>
           <button
+            v-if="!pet || activeTab === 'animation'"
             type="button"
             class="primary"
-            :disabled="exporting || exportBlocked"
+            :disabled="busy || exportBlocked"
             @click="emit('export')"
           >
             {{ exporting ? exportProgressLabel || "导出中…" : "开始导出" }}
@@ -216,12 +286,73 @@ const modalStyle = computed(
   border-radius: 8px;
 }
 
+.export-modal-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px 16px 0;
+  flex-shrink: 0;
+}
+
+.export-modal-tabs button {
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.export-modal-tabs button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
 .export-modal-body {
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px;
   overflow-y: auto;
+}
+
+.export-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.export-swf-panel :deep(.swf-export) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.export-swf-panel :deep(.swf-export .title) {
+  display: none;
+}
+
+.export-swf-panel :deep(.swf-export label) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  font-size: 0.88rem;
+}
+
+.export-swf-panel :deep(.swf-export input) {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+
+.export-swf-panel :deep(.swf-export button[type="submit"]) {
+  width: 100%;
+  min-height: 44px;
 }
 
 .export-field {
