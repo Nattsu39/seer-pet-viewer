@@ -1496,12 +1496,12 @@ defineExpose({ fitView });
 
 .viewer.mobile .viewport-control {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 8px 6px;
 }
 
 .viewer.mobile .viewport-control .group-title,
-.viewer.mobile .viewport-control .zoom-field,
 .viewer.mobile .viewport-control .compact-btn {
   grid-column: 1 / -1;
 }
@@ -1510,17 +1510,16 @@ defineExpose({ fitView });
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   width: 100%;
-}
-
-.viewer.mobile .viewport-control input[type="number"] {
   min-width: 0;
 }
 
-.viewer.mobile .viewport-control .compact-btn {
+.viewer.mobile .viewport-control input[type="number"] {
   width: 100%;
+  min-width: 0;
+  min-height: 40px;
 }
 
-.viewer.mobile .viewport-control input[type="number"] {
+.viewer.mobile .viewport-control .compact-btn {
   width: 100%;
   min-height: 40px;
 }
