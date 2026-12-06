@@ -20,6 +20,7 @@ const emit = defineEmits<{
 }>();
 
 const {
+  themePreference,
   themeLabel,
   nextThemeLabel,
   toolbarLabel,
@@ -169,11 +170,71 @@ onUnmounted(() => {
     <div class="header-actions">
       <button
         type="button"
-        class="header-btn btn-setting"
+        class="header-btn btn-setting theme-icon-btn"
+        :aria-label="`切换主题（当前：${themeLabel}，下次：${nextThemeLabel}）`"
         :title="`切换主题（当前：${themeLabel}，下次：${nextThemeLabel}）`"
+        :data-theme-preference="themePreference"
         @click="emit('cycleTheme')"
       >
-        {{ themeLabel }}
+        <svg
+          v-if="themePreference === 'light'"
+          class="theme-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <circle
+            cx="10"
+            cy="10"
+            r="3.75"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <path
+            d="M10 2.25v2m0 11.5v2M2.25 10h2m11.5 0h2M4.52 4.52l1.41 1.41m8.14 8.14 1.41 1.41M15.48 4.52l-1.41 1.41m-8.14 8.14-1.41 1.41"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
+        </svg>
+        <svg
+          v-else-if="themePreference === 'dark'"
+          class="theme-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M16.25 12.2A6.5 6.5 0 0 1 7.8 3.75a6.5 6.5 0 1 0 8.45 8.45Z"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <svg
+          v-else
+          class="theme-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <rect
+            x="2.75"
+            y="3.75"
+            width="14.5"
+            height="10"
+            rx="1.75"
+            stroke="currentColor"
+            stroke-width="1.75"
+          />
+          <path
+            d="M7.25 16.5h5.5M10 13.75v2.75"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+          />
+        </svg>
       </button>
 
       <button
@@ -574,6 +635,20 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
+.header-btn.theme-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0;
+}
+
+.theme-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
 @keyframes header-title-scroll {
   0%,
   15% {
@@ -626,6 +701,14 @@ onUnmounted(() => {
   .header-btn.btn-setting {
     min-height: 40px;
     padding: 8px 12px;
+  }
+
+  .header-btn.theme-icon-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0;
   }
 }
 

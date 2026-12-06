@@ -128,4 +128,50 @@ describe("AppHeader", () => {
     await nextTick();
     expect(heading.classList.contains("scrolling")).toBe(false);
   });
+
+  it("renders theme toggle as an icon button on both mobile and desktop", async () => {
+    const onCycleTheme = vi.fn();
+    const mobileContainer = await mountHeader({
+      isMobile: true,
+      themePreference: "dark",
+      onCycleTheme,
+    });
+
+    const mobileThemeBtn = mobileContainer.querySelector<HTMLButtonElement>(
+      "button.theme-icon-btn",
+    );
+    expect(mobileThemeBtn).not.toBeNull();
+    expect(mobileThemeBtn?.querySelector("svg.theme-icon")).not.toBeNull();
+    expect(mobileThemeBtn?.textContent?.trim()).toBe("");
+    expect(mobileThemeBtn?.getAttribute("aria-label")).toContain("暗色");
+    expect(mobileThemeBtn?.dataset.themePreference).toBe("dark");
+
+    mobileThemeBtn!.click();
+    expect(onCycleTheme).toHaveBeenCalledTimes(1);
+
+    themePreferenceRef.value = "light";
+    await nextTick();
+    expect(mobileThemeBtn?.dataset.themePreference).toBe("light");
+    expect(mobileThemeBtn?.querySelector("svg.theme-icon")).not.toBeNull();
+
+    app?.unmount();
+    host?.remove();
+
+    const desktopContainer = await mountHeader({
+      isMobile: false,
+      themePreference: "system",
+      onCycleTheme,
+    });
+    const desktopThemeBtn = desktopContainer.querySelector<HTMLButtonElement>(
+      "button.theme-icon-btn",
+    );
+    expect(desktopThemeBtn).not.toBeNull();
+    expect(desktopThemeBtn?.querySelector("svg.theme-icon")).not.toBeNull();
+    expect(desktopThemeBtn?.textContent?.trim()).toBe("");
+    expect(desktopThemeBtn?.getAttribute("aria-label")).toContain("跟随系统");
+    expect(desktopThemeBtn?.dataset.themePreference).toBe("system");
+
+    desktopThemeBtn!.click();
+    expect(onCycleTheme).toHaveBeenCalledTimes(2);
+  });
 });
