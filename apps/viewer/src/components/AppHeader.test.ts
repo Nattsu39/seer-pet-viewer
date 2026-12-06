@@ -174,4 +174,17 @@ describe("AppHeader", () => {
     desktopThemeBtn!.click();
     expect(onCycleTheme).toHaveBeenCalledTimes(2);
   });
+
+  it("renames mobile menu button to 导入 and opens the import sheet", async () => {
+    const container = await mountHeader({ isMobile: true });
+
+    const buttons = Array.from(container.querySelectorAll("header button"));
+    expect(buttons.some((b) => b.textContent?.trim() === "菜单")).toBe(false);
+    const importBtn = buttons.find((b) => b.textContent?.trim() === "导入");
+    expect(importBtn).toBeDefined();
+
+    importBtn!.click();
+    await nextTick();
+    expect(document.body.querySelector(".mobile-menu-sheet")).not.toBeNull();
+  });
 });

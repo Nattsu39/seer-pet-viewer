@@ -315,11 +315,11 @@ onUnmounted(() => {
         <button
           type="button"
           class="header-btn btn-setting"
-          aria-label="打开菜单"
+          title="导入资源"
           :aria-expanded="showMobileMenu"
           @click="toggleMobileMenu"
         >
-          菜单
+          导入
         </button>
       </template>
     </div>
