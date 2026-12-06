@@ -33,7 +33,9 @@ jobs:
         id: deploy
         env:
           EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
-          EDGEONE_PROJECT_NAME: ${{ vars.EDGEONE_PROJECT_NAME || 'seer-pet-viewer' }}
+          # CLI 直接上传仅支持 Provider 为 Upload 的项目，不能复用 GitHub 关联创建的生产项目 seer-pet-viewer。
+          # 首次运行会自动创建 Upload 类型的 seer-pet-viewer-preview 项目。
+          EDGEONE_PROJECT_NAME: ${{ vars.EDGEONE_PROJECT_NAME || 'seer-pet-viewer-preview' }}
         run: |
           set -o pipefail
 
