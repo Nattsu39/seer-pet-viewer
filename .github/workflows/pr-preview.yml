@@ -1,0 +1,130 @@
+# PR 预览部署流水线：同仓库分支 PR 创建或更新时自动部署到 EdgeOne Makers（中国站）preview 环境，
+# 并在 PR 下方创建/更新置顶预览链接评论。
+name: EdgeOne PR Preview
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: edgeone-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    # 仅同仓库分支触发：外部 Fork PR 无法读取仓库 Secrets，且不应对不可信代码开放部署权限
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: jdx/mise-action@v4
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build viewer
+        run: pnpm build
+
+      - name: Deploy to EdgeOne Makers (China Preview)
+        id: deploy
+        env:
+          EDGEONE_API_TOKEN: ${{ secrets.EDGEONE_API_TOKEN }}
+          EDGEONE_PROJECT_NAME: ${{ vars.EDGEONE_PROJECT_NAME || 'seer-pet-viewer' }}
+        run: |
+          set -o pipefail
+
+          if [ -z "$EDGEONE_API_TOKEN" ]; then
+            echo "::error::缺少 EDGEONE_API_TOKEN Secret，请在仓库 Settings -> Secrets and variables -> Actions 中配置 EdgeOne 中国站 API Token。"
+            exit 1
+          fi
+
+          LOG_FILE=$(mktemp)
+
+          # 在仓库根目录不传目录参数执行，让 CLI 读取 edgeone.json 并一并打包 edge-functions/
+          npx -y edgeone makers deploy \
+            -n "$EDGEONE_PROJECT_NAME" \
+            -e preview \
+            --site china \
+            -t "$EDGEONE_API_TOKEN" 2>&1 | tee "$LOG_FILE"
+
+          # 去除 ANSI 颜色转义码后解析预览链接与控制台链接
+          CLEAN_LOG=$(sed -E 's/\x1B\[[0-9;]*[[:alpha:]]//g' "$LOG_FILE")
+
+          PREVIEW_URL=$(printf '%s\n' "$CLEAN_LOG" | sed -n 's/.*EDGEONE_DEPLOY_URL=//p' | tr -d '\r' | sed 's/[[:space:]]*$//' | tail -n 1)
+          if [ -z "$PREVIEW_URL" ]; then
+            PREVIEW_URL=$(printf '%s\n' "$CLEAN_LOG" | grep -Eo 'https://[^[:space:]"'\''<>]+' | grep -v 'console\.cloud\.tencent\.com' | tail -n 1 || true)
+          fi
+
+          CONSOLE_URL=$(printf '%s\n' "$CLEAN_LOG" | grep -Eo 'https://console\.cloud\.tencent\.com[^[:space:]"'\''<>]+' | tail -n 1 || true)
+
+          echo "url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
+          echo "console_url=$CONSOLE_URL" >> "$GITHUB_OUTPUT"
+
+      - name: Comment preview URL on PR
+        uses: actions/github-script@v7
+        env:
+          PREVIEW_URL: ${{ steps.deploy.outputs.url }}
+          CONSOLE_URL: ${{ steps.deploy.outputs.console_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const marker = '<!-- edgeone-pr-preview -->';
+            const previewUrl = (process.env.PREVIEW_URL || '').trim();
+            const consoleUrl = (process.env.CONSOLE_URL || '').trim();
+            const shortSha = (process.env.HEAD_SHA || '').slice(0, 7);
+            const runUrl = process.env.RUN_URL;
+
+            const lines = [
+              marker,
+              '### EdgeOne 中国站 PR 预览',
+              '',
+            ];
+
+            if (previewUrl) {
+              lines.push(`- **预览地址**：[打开预览](<${previewUrl}>)`);
+            } else {
+              lines.push(`- **预览地址**：未能从 CLI 输出自动解析，请查看 [部署日志](${runUrl})`);
+            }
+
+            if (consoleUrl) {
+              lines.push(`- **控制台**：[查看部署详情](<${consoleUrl}>)`);
+            }
+
+            lines.push(`- **Commit**：\`${shortSha}\``);
+            lines.push(`- **Workflow**：[查看运行记录](${runUrl})`);
+            lines.push('');
+            lines.push('> 注：EdgeOne 预览链接可能包含临时鉴权参数且有时效限制，如链接失效可在对应 PR 重新运行预览 workflow。');
+
+            const body = lines.join('\n');
+            const issue_number = context.issue.number;
+            const { owner, repo } = context.repo;
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number,
+              per_page: 100,
+            });
+
+            const existing = comments.find((c) => c.body && c.body.includes(marker));
+
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner,
+                repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number,
+                body,
+              });
+            }
