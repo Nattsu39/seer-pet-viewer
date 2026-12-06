@@ -461,7 +461,34 @@ defineExpose({ fitView });
 
 <template>
   <div class="viewer" :class="[toolbarPosition, { mobile: isMobile }]">
-    <div ref="canvasHost" class="canvas-host" />
+    <div class="canvas-stage">
+      <div ref="canvasHost" class="canvas-host" />
+      <button
+        v-if="isMobile"
+        type="button"
+        class="mobile-export-fab"
+        aria-label="导出动画"
+        title="导出动画"
+        :disabled="exporting"
+        @click="openMobileExport"
+      >
+        <svg
+          class="mobile-export-fab-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M10 3v9m0 0-3.5-3.5M10 12l3.5-3.5M4 14.5v1.25A1.25 1.25 0 0 0 5.25 17h9.5A1.25 1.25 0 0 0 16 15.75V14.5"
+            stroke="currentColor"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+        <span>{{ exporting ? "导出中…" : "导出" }}</span>
+      </button>
+    </div>
 
     <aside
       class="controls"
@@ -493,15 +520,6 @@ defineExpose({ fitView });
             @click="fitView"
           >
             适应窗口
-          </button>
-          <button
-            type="button"
-            class="collapsed-action-btn"
-            title="导出动画"
-            :disabled="exporting"
-            @click="openMobileExport"
-          >
-            导出动画
           </button>
           <button
             type="button"
@@ -649,16 +667,6 @@ defineExpose({ fitView });
             :compact="toolbarPosition === 'bottom' && !isMobile"
           />
 
-          <button
-            v-if="isMobile"
-            type="button"
-            class="export-open-btn"
-            :disabled="exporting"
-            @click="openMobileExport"
-          >
-            导出动画
-          </button>
-
           <section
             v-if="!isMobile"
             class="export-group control-group"
@@ -777,7 +785,7 @@ defineExpose({ fitView });
   flex-direction: row;
 }
 
-.canvas-host {
+.canvas-stage {
   flex: 1 1 0;
   min-width: 0;
   min-height: min(240px, 50%);
@@ -785,11 +793,64 @@ defineExpose({ fitView });
   background: var(--canvas-bg);
 }
 
+.canvas-host {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
 .canvas-host :deep(canvas) {
   display: block;
   width: 100% !important;
   height: 100% !important;
   object-fit: contain;
+}
+
+.mobile-export-fab {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: 12px;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  background: color-mix(in srgb, var(--panel) 65%, transparent);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  touch-action: manipulation;
+  user-select: none;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s,
+    transform 0.12s;
+}
+
+.mobile-export-fab:hover:not(:disabled),
+.mobile-export-fab:active:not(:disabled) {
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mobile-export-fab:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.mobile-export-fab-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
 }
 
 .controls {
@@ -1209,7 +1270,7 @@ defineExpose({ fitView });
   overflow: hidden;
 }
 
-.viewer.mobile .canvas-host {
+.viewer.mobile .canvas-stage {
   flex: 1 1 0;
   min-height: 0;
 }
@@ -1462,11 +1523,6 @@ defineExpose({ fitView });
 .viewer.mobile .viewport-control input[type="number"] {
   width: 100%;
   min-height: 40px;
-}
-
-.export-open-btn {
-  width: 100%;
-  min-height: 44px;
 }
 
 @media (max-width: 400px) {
