@@ -52,7 +52,11 @@ import {
   isMaskWriter,
 } from "./blend.js";
 import { grabModeId } from "./shaders.js";
-import { createSwfShader, updateSwfShaderResources } from "./swf-shader.js";
+import {
+  createSwfShader,
+  supportsHighPrecisionFragmentShader,
+  updateSwfShaderResources,
+} from "./swf-shader.js";
 import { GrabCapture, type SwfGrabStats } from "./grab-capture.js";
 import {
   getEmbeddingDiagnostics,
@@ -162,6 +166,7 @@ export class SwfPlayer {
   };
   /** 分块图集时每个 tile 独立 shader，避免共享 uniform 导致采错纹理 */
   private tileShaders: TileShaderSet[] | null = null;
+  private highPrecisionSampling = true;
   private bounds = { minX: 0, minY: 0, maxX: 0, maxY: 0 };
   private fitScale = 1;
   private userZoom = 1;
@@ -326,6 +331,7 @@ export class SwfPlayer {
     const maxTextureSize =
       options.maxTextureSize ??
       (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
+    this.highPrecisionSampling = supportsHighPrecisionFragmentShader(gl);
 
     const layout = await prepareAtlasTiles(
       clip.atlas,
@@ -374,34 +380,30 @@ export class SwfPlayer {
 
     if (this.atlasLayout.plan) {
       this.tileShaders = this.atlasLayout.tiles.map((entry) => ({
-        normal: createSwfShader(
+        normal: this.createShader(
           entry.texture,
           false,
-          this.tint,
           entry.tile.width,
           entry.tile.height,
         ),
-        pma: createSwfShader(
+        pma: this.createShader(
           entry.texture,
           false,
-          this.tint,
           entry.tile.width,
           entry.tile.height,
           false,
           null,
           true,
         ),
-        grab: createSwfShader(
+        grab: this.createShader(
           entry.texture,
           true,
-          this.tint,
           entry.tile.width,
           entry.tile.height,
         ),
-        mask: createSwfShader(
+        mask: this.createShader(
           entry.texture,
           false,
-          this.tint,
           entry.tile.width,
           entry.tile.height,
           true,
@@ -410,39 +412,57 @@ export class SwfPlayer {
       this.shaders = this.tileShaders[0]!;
     } else {
       this.tileShaders = null;
-      this.shaders.normal = createSwfShader(
+      this.shaders.normal = this.createShader(
         this.texture,
         false,
-        this.tint,
         clip.atlasWidth,
         clip.atlasHeight,
       );
-      this.shaders.pma = createSwfShader(
+      this.shaders.pma = this.createShader(
         this.texture,
         false,
-        this.tint,
         clip.atlasWidth,
         clip.atlasHeight,
         false,
         null,
         true,
       );
-      this.shaders.grab = createSwfShader(
+      this.shaders.grab = this.createShader(
         this.texture,
         true,
-        this.tint,
         clip.atlasWidth,
         clip.atlasHeight,
       );
-      this.shaders.mask = createSwfShader(
+      this.shaders.mask = this.createShader(
         this.texture,
         false,
-        this.tint,
         clip.atlasWidth,
         clip.atlasHeight,
         true,
       );
     }
+  }
+
+  private createShader(
+    texture: Texture,
+    grab: boolean,
+    atlasWidth: number,
+    atlasHeight: number,
+    mask = false,
+    grabSource: Texture["source"] | null = null,
+    pmaOutput = false,
+  ): Shader {
+    return createSwfShader(
+      texture,
+      grab,
+      this.tint,
+      atlasWidth,
+      atlasHeight,
+      mask,
+      grabSource,
+      pmaOutput,
+      this.highPrecisionSampling,
+    );
   }
 
   destroy(): void {

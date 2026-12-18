@@ -139,7 +139,6 @@ export function usePetLoader(options?: {
       parseWarnings,
       clip.atlasWidth,
       clip.atlasHeight,
-      clip.petId,
     );
     if (materialCount.value > 0) {
       out.unshift(`已加载 ${materialCount.value} 个 SWF 共享材质`);
