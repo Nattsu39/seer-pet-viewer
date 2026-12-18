@@ -14,23 +14,29 @@ import {
 } from "pixi.js";
 
 /** 递增以在热更新后强制重新编译 shader */
-const SHADER_CACHE_VERSION = 17;
+const SHADER_CACHE_VERSION = 18;
 let shaderCacheVersion = -1;
 
-/** 超过此边长的图集在移动端使用 mediump 路径，避免 highp 片元运算加剧 OOM */
-export const SWF_HIGH_PRECISION_ATLAS_MAX_SIDE = 2048;
-
-export function useHighPrecisionAtlasSampling(
-  atlasWidth: number,
-  atlasHeight: number,
+/**
+ * WebGL2（GLSL ES 3.00）强制支持片元 highp，仅 WebGL1 老设备可能缺失。
+ * 片元精度不占纹理显存，不会加剧 OOM；大图集真正吃内存的是图集像素本身。
+ */
+export function supportsHighPrecisionFragmentShader(
+  gl: WebGLRenderingContext | WebGL2RenderingContext | undefined,
 ): boolean {
-  return Math.max(atlasWidth, atlasHeight) <= SWF_HIGH_PRECISION_ATLAS_MAX_SIDE;
+  if (typeof gl?.getShaderPrecisionFormat !== "function") return false;
+
+  const format = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
+
+  return Boolean(format && format.precision > 0);
 }
 
 /**
  * 与 pet_export.sample_bilinear_vec 一致：u*(w-1) 像素坐标 + 软件双线性。
  * 用 nearest + 四次采样，避免硬件对直通 alpha 图集分离插值 RGB/A 产生暗边。
- * 大图集（>2048）走 legacy + mediump，小图集走 highp + vSwfAtlasUV。
+ * 默认 highp + vSwfAtlasUV：mediump 只有 10 位尾数，2048 以上的像素坐标
+ * 在移动端 fp16 上会按 2px 步长量化，表现为抖动/发糊；
+ * 仅无 highp 片元能力的老设备退回 legacy mediump。
  */
 const swfAtlasTextureBitGlHigh = {
   name: "swf-atlas-texture-bit-high",
@@ -328,8 +334,8 @@ export function createSwfShader(
   mask = false,
   grabSource: Texture["source"] | null = null,
   pmaOutput = false,
+  highPrecision = true,
 ): Shader {
-  const highPrecision = useHighPrecisionAtlasSampling(atlasWidth, atlasHeight);
   const swfUniforms = new UniformGroup({
     uTint: { value: new Float32Array(tint), type: "vec4<f32>" },
   });

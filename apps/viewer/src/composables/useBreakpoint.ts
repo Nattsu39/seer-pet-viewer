@@ -7,11 +7,6 @@ function readIsMobile(): boolean {
   return window.matchMedia(MOBILE_VIEWPORT_QUERY).matches;
 }
 
-/** 同步判断当前视口是否为移动端宽度（与 useBreakpoint 一致） */
-export function isMobileViewport(): boolean {
-  return readIsMobile();
-}
-
 let mediaQuery: MediaQueryList | null = null;
 let listenerCount = 0;
 let mediaListener: ((e: MediaQueryListEvent) => void) | null = null;

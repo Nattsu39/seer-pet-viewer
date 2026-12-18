@@ -19,6 +19,7 @@ import {
   ManagedWebGLRenderingContext,
   ResizeMode,
   SceneRenderer,
+  Shader,
   Vector3,
 } from "@esotericsoftware/spine-webgl";
 import type { SpineClipData } from "@seer-pet-anim/spine-bundle";
@@ -84,6 +85,37 @@ function hexToGlColor(hex: number): [number, number, number, number] {
   const g = ((hex >> 8) & 0xff) / 255;
   const b = (hex & 0xff) / 255;
   return [r, g, b, 1];
+}
+
+const SPINE_MEDIUM_PRECISION = "precision mediump float;";
+const SPINE_HIGH_PRECISION = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+					precision highp float;
+				#else
+					precision mediump float;
+				#endif`;
+
+/**
+ * spine-webgl 4.0 的片元着色器写死 mediump，移动端 fp16 下大图集 UV 插值
+ * 精度不够会抖动/发糊；支持 highp 时改用 highp，老设备保持 mediump。
+ */
+function upgradeSpineBatcherPrecision(
+  renderer: SceneRenderer,
+  context: ManagedWebGLRenderingContext,
+): void {
+  const holder = renderer as unknown as { batcherShader?: Shader };
+  const current = holder.batcherShader;
+  if (!current) return;
+
+  const fragment = current.getFragmentSource();
+  if (!fragment.includes(SPINE_MEDIUM_PRECISION)) return;
+
+  const upgraded = new Shader(
+    context,
+    current.getVertexShaderSource(),
+    fragment.replace(SPINE_MEDIUM_PRECISION, SPINE_HIGH_PRECISION),
+  );
+  current.dispose();
+  holder.batcherShader = upgraded;
 }
 
 export class SpinePlayer {
@@ -173,6 +205,7 @@ export class SpinePlayer {
       preserveDrawingBuffer: true,
     });
     this.renderer = new SceneRenderer(this.canvas, this.context);
+    upgradeSpineBatcherPrecision(this.renderer, this.context);
     const usesPma = parseAtlasUsesPma(clip.atlasText);
     this.usesPma = usesPma;
     this.renderer.skeletonRenderer.premultipliedAlpha = usesPma;
