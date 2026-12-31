@@ -1,5 +1,6 @@
 const PPETS_RE = /^ppets_(\d+)(_small)?$/;
 const SPINE_RE = /^pskilltimeline_spines_(\d+)$/;
+const SPINE_COMPANION_RE = /^pskilltimeline_spines_(\d+)_([a-z0-9_]+)$/i;
 const SHARED_RE = /^petanimpackage_share_/;
 
 /** @param {string} bundleName */
@@ -16,6 +17,16 @@ function classifyBundleName(bundleName) {
       type: "entry",
       kind: "spine",
       id: Number(spineMatch[1]),
+      name,
+    };
+  }
+
+  const spineCompanionMatch = name.match(SPINE_COMPANION_RE);
+  if (spineCompanionMatch) {
+    return {
+      type: "spine-companion",
+      id: Number(spineCompanionMatch[1]),
+      suffix: spineCompanionMatch[2],
       name,
     };
   }
@@ -41,6 +52,10 @@ function classifyBundleName(bundleName) {
 const REMOTE_BUNDLE_MAX_BYTES = 5 * 1024 * 1024;
 
 /**
+ * @typedef {{ suffix: string; name: string; path: string; fileSize: number; mirrored?: boolean }} SpineCompanionBundle
+ */
+
+/**
  * @param {{ packageVersion: string; assets?: Array<{bundleId: number; dependIds: number[]}>; bundles: Array<{ bundleName: string; fileHash: string; fileSize: bigint }> }} manifest
  * @param {{ mirroredNames?: Set<string> }} [options]
  */
@@ -58,7 +73,9 @@ export function buildPetAnimIndex(manifest, options = {}) {
 
   /** @type {Array<{ name: string; path: string; fileSize: number; mirrored?: boolean }>} */
   const sharedBundles = [];
-  /** @type {Array<{ id: number; kind: string; variant?: string; sharedAtlas?: string; name: string; path: string; fileSize: number; mirrored?: boolean }>} */
+  /** @type {Map<number, SpineCompanionBundle[]>} */
+  const spineCompanionsById = new Map();
+  /** @type {Array<{ id: number; kind: string; variant?: string; sharedAtlas?: string; companionBundles?: SpineCompanionBundle[]; name: string; path: string; fileSize: number; mirrored?: boolean }>} */
   const entries = [];
 
   for (const [bundleId, bundle] of manifest.bundles.entries()) {
@@ -73,15 +90,38 @@ export function buildPetAnimIndex(manifest, options = {}) {
     if (classified.type === "shared") {
       /** @type {{ name: string; path: string; fileSize: number; mirrored?: boolean }} */
       const shared = { name: classified.name, path, fileSize };
-      if (fileSize >= REMOTE_BUNDLE_MAX_BYTES && mirroredNames.has(classified.name)) {
+      if (
+        fileSize >= REMOTE_BUNDLE_MAX_BYTES &&
+        mirroredNames.has(classified.name)
+      ) {
         shared.mirrored = true;
       }
       sharedBundles.push(shared);
       continue;
     }
 
+    if (classified.type === "spine-companion") {
+      /** @type {SpineCompanionBundle} */
+      const companion = {
+        suffix: classified.suffix,
+        name: classified.name,
+        path,
+        fileSize,
+      };
+      if (
+        fileSize >= REMOTE_BUNDLE_MAX_BYTES &&
+        mirroredNames.has(classified.name)
+      ) {
+        companion.mirrored = true;
+      }
+      const list = spineCompanionsById.get(classified.id) ?? [];
+      list.push(companion);
+      spineCompanionsById.set(classified.id, list);
+      continue;
+    }
+
     if (classified.type === "entry") {
-      /** @type {{ id: number; kind: string; variant?: string; sharedAtlas?: string; name: string; path: string; fileSize: number; mirrored?: boolean }} */
+      /** @type {{ id: number; kind: string; variant?: string; sharedAtlas?: string; companionBundles?: SpineCompanionBundle[]; name: string; path: string; fileSize: number; mirrored?: boolean }} */
       const entry = {
         id: classified.id,
         kind: classified.kind,
@@ -95,11 +135,25 @@ export function buildPetAnimIndex(manifest, options = {}) {
       if (classified.kind === "swf" && swfAtlases.has(bundleId)) {
         entry.sharedAtlas = swfAtlases.get(bundleId);
       }
-      if (fileSize >= REMOTE_BUNDLE_MAX_BYTES && mirroredNames.has(classified.name)) {
+      if (
+        fileSize >= REMOTE_BUNDLE_MAX_BYTES &&
+        mirroredNames.has(classified.name)
+      ) {
         entry.mirrored = true;
       }
       entries.push(entry);
     }
+  }
+
+  for (const entry of entries) {
+    if (entry.kind !== "spine") continue;
+    const companions = spineCompanionsById.get(entry.id);
+    if (!companions?.length) continue;
+    companions.sort(
+      (a, b) =>
+        a.suffix.localeCompare(b.suffix) || a.name.localeCompare(b.name),
+    );
+    entry.companionBundles = companions;
   }
 
   entries.sort((a, b) => {

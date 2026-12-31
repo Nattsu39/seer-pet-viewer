@@ -5,6 +5,8 @@ export {
   type SpineCapturedFrame,
 } from "./player.js";
 
+export type { SpineLayerMode } from "./layer-timeline.js";
+
 export type {
   AnimationSequence,
   AnimationMarker,

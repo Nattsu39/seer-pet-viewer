@@ -14,6 +14,12 @@ export interface SpineClipJson {
   textures: SpineTextureMeta[];
 }
 
+export interface SpineCompanionClip {
+  /** 伴生包后缀标识（如 "base"）或来源名 */
+  id: string;
+  clip: SpineClipData;
+}
+
 export interface SpineClipData {
   petId: number;
   name: string;
@@ -23,6 +29,8 @@ export interface SpineClipData {
   animations: string[];
   scale: number;
   defaultMix: number;
+  /** 同精灵拆分的伴生 Spine 骨架（如 pskilltimeline_spines_1400901_base） */
+  companions?: SpineCompanionClip[];
 }
 
 export interface ParsedSpineBundle {

@@ -20,7 +20,10 @@ import {
   type PreviewPlaybackPlayer,
   type PreviewPlaybackState,
 } from "../lib/preview-playback";
-import { SpinePlayer } from "@seer-pet-anim/spine-renderer";
+import {
+  SpinePlayer,
+  type SpineLayerMode,
+} from "@seer-pet-anim/spine-renderer";
 import type { SwfClipData } from "@seer-pet-anim/swf-bundle";
 import { getEffectiveSwfMaxTextureSize } from "../lib/swf-texture";
 import type { SpineClipData } from "@seer-pet-anim/spine-bundle";
@@ -83,6 +86,7 @@ const playback = reactive<PreviewPlaybackState>({
 const { sequence: currentSequence, playing } = toRefs(playback);
 const loop = ref(true);
 const speed = ref(1);
+const spineLayerMode = ref<SpineLayerMode>("companion-front");
 const currentFrame = ref(0);
 const frameCount = ref(0);
 const viewportX = ref("0.00");
@@ -101,18 +105,35 @@ const mobileControlsStyle = computed(() => {
   } as Record<string, string>;
 });
 
+const hasSpineCompanions = computed(
+  () =>
+    props.pet.type === "spine" && (props.pet.clip.companions?.length ?? 0) > 0,
+);
+
+const companionAnimations = computed(() => {
+  if (props.pet.type !== "spine" || !props.pet.clip.companions?.length) {
+    return new Set<string>();
+  }
+  return new Set(
+    props.pet.clip.companions.flatMap((item) => item.clip.animations),
+  );
+});
+
 const sequenceOptions = computed(() => {
   if (props.pet.type === "swf") {
     return props.pet.clip.sequences.map((s) => ({
       value: s.name,
       label: getAnimationLabel(s.name),
       frames: s.frames.length,
+      companion: false,
     }));
   }
+  const companionSet = companionAnimations.value;
   return props.pet.clip.animations.map((name) => ({
     value: name,
     label: getAnimationLabel(name),
     frames: 0,
+    companion: companionSet.has(name),
   }));
 });
 
@@ -236,6 +257,7 @@ async function initSpinePlayer(clip: SpineClipData) {
   currentSequence.value = defaultAnim;
   currentFrame.value = 0;
 
+  spineLayerMode.value = "companion-front";
   const p = new SpinePlayer();
   p.setOnViewportChange(syncViewportState);
   p.setOnFrameChange((frame, total) => {
@@ -252,6 +274,7 @@ async function initSpinePlayer(clip: SpineClipData) {
   });
   await p.mount(canvasHost.value!, clip, {
     backgroundColor: getCanvasBackgroundColor(),
+    layerMode: spineLayerMode.value,
   });
   p.enablePan();
   p.setSequence(currentSequence.value);
@@ -309,6 +332,7 @@ watch(currentSequence, (name) => {
 watch(playing, (v) => (v ? activePlayer()?.play() : activePlayer()?.pause()));
 watch(loop, (v) => activePlayer()?.setLoop(v));
 watch(speed, (v) => activePlayer()?.setSpeed(v));
+watch(spineLayerMode, (mode) => spinePlayer.value?.setLayerMode(mode));
 
 function togglePlay() {
   const player = activePlayer();
@@ -524,6 +548,11 @@ defineExpose({ fitView });
                 v-for="seq in sequenceOptions"
                 :key="seq.value"
                 :class="{ active: currentSequence === seq.value }"
+                :title="
+                  seq.companion
+                    ? '来自伴生骨架包，自动与主骨架叠加播放'
+                    : undefined
+                "
                 :disabled="exporting"
                 @click="currentSequence = seq.value"
               >
@@ -643,7 +672,52 @@ defineExpose({ fitView });
             <button type="submit" class="compact-btn">设置</button>
           </form>
 
+          <section
+            v-if="hasSpineCompanions"
+            class="control-group layer-control"
+            aria-label="伴生图层"
+          >
+            <span class="group-title">图层</span>
+            <div
+              class="layer-mode-buttons"
+              role="group"
+              aria-label="伴生叠加模式"
+            >
+              <button
+                type="button"
+                class="compact-btn"
+                :class="{ active: spineLayerMode === 'companion-front' }"
+                :disabled="exporting"
+                title="伴生骨架叠加在主骨架前方"
+                @click="spineLayerMode = 'companion-front'"
+              >
+                副层在前
+              </button>
+              <button
+                type="button"
+                class="compact-btn"
+                :class="{ active: spineLayerMode === 'primary-front' }"
+                :disabled="exporting"
+                title="主骨架叠加在伴生骨架前方"
+                @click="spineLayerMode = 'primary-front'"
+              >
+                主层在前
+              </button>
+              <button
+                type="button"
+                class="compact-btn"
+                :class="{ active: spineLayerMode === 'companion-only' }"
+                :disabled="exporting"
+                title="播放伴生动作时仅显示伴生骨架"
+                @click="spineLayerMode = 'companion-only'"
+              >
+                仅副层
+              </button>
+            </div>
+          </section>
+
           <SwfExportControls
+            v-else
             :pet="pet"
             :disabled="exporting"
             :compact="toolbarPosition === 'bottom' && !isMobile"
@@ -1138,6 +1212,35 @@ defineExpose({ fitView });
   min-height: 32px;
   padding: 4px 8px;
   white-space: nowrap;
+}
+
+.compact-btn.active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.layer-control {
+  flex-wrap: wrap;
+}
+
+.layer-mode-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.viewer.side .layer-control,
+.viewer.mobile .layer-control {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.viewer.side .layer-mode-buttons,
+.viewer.mobile .layer-mode-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
 }
 
 .viewer.side .background-control,

@@ -15,6 +15,17 @@ const emit = defineEmits<{
 const remoteBlocked = computed(() => !isRemoteBundleAllowed(props.entry));
 const usesCdn = computed(() => hasCdnMirror(props.entry));
 const itemDisabled = computed(() => props.disabled || remoteBlocked.value);
+const totalFileSize = computed(
+  () =>
+    props.entry.fileSize +
+    (props.entry.companionBundles?.reduce(
+      (sum, item) => sum + item.fileSize,
+      0,
+    ) ?? 0),
+);
+const companionCount = computed(
+  () => props.entry.companionBundles?.length ?? 0,
+);
 
 function kindLabel(kind: PetAnimIndexEntry["kind"]) {
   return kind === "swf" ? "SWF" : "Spine";
@@ -27,13 +38,17 @@ function variantLabel(entry: PetAnimIndexEntry) {
 
 <template>
   <button
-    v-memo="[entry.name, entry.fileSize, itemDisabled]"
+    v-memo="[entry.name, totalFileSize, companionCount, itemDisabled]"
     type="button"
     class="pet-picker-item"
     :class="{ 'pet-picker-item--local-only': remoteBlocked }"
     :disabled="itemDisabled"
     :title="
-      remoteBlocked ? '图床暂无镜像，请通过顶部菜单导入本地 bundle' : undefined
+      remoteBlocked
+        ? '图床暂无镜像，请通过顶部菜单导入本地 bundle'
+        : companionCount > 0
+          ? `含 ${companionCount} 个伴生资源包，选中后将自动合并加载`
+          : undefined
     "
     @click="emit('select', entry)"
   >
@@ -42,7 +57,7 @@ function variantLabel(entry: PetAnimIndexEntry) {
       >{{ entry.name }}{{ variantLabel(entry) }}</span
     >
     <span class="pet-picker-size">
-      {{ formatFileSize(entry.fileSize) }}
+      {{ formatFileSize(totalFileSize) }}
       <span v-if="usesCdn" class="pet-picker-size-note">图床</span>
       <span v-else-if="remoteBlocked" class="pet-picker-size-note">仅本地</span>
     </span>

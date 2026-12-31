@@ -7,7 +7,7 @@ export interface PetDeepLink {
 }
 
 const PPETS_RE = /^ppets_(\d+)(_small)?$/i;
-const SPINE_RE = /^pskilltimeline_spines_(\d+)$/i;
+const SPINE_RE = /^pskilltimeline_spines_(\d+)(?:_[a-z0-9_]+)?$/i;
 
 /** 从查询字符串解析精灵深链接参数（支持 `?pet=1234` 及 bundle 命名） */
 export function parsePetDeepLink(search = ""): PetDeepLink | null {
