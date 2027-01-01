@@ -11,7 +11,10 @@ import {
 import PetPicker from "./PetPicker.vue";
 import PetLoadNotice from "./PetLoadNotice.vue";
 import { SwfPlayer } from "@seer-pet-anim/swf-renderer";
-import { SpinePlayer } from "@seer-pet-anim/spine-renderer";
+import {
+  SpinePlayer,
+  type SpineLayerMode,
+} from "@seer-pet-anim/spine-renderer";
 import { ensureSwfClipAtlas } from "@seer-pet-anim/swf-bundle";
 import { disposePetClip } from "../lib/dispose-pet-clip";
 import { shouldStartSceneDrag } from "../lib/scene-drag";
@@ -199,6 +202,7 @@ function clearUnderlay(): void {
 
 interface SideViewState {
   sequence: string;
+  layerMode: SpineLayerMode;
   playing: boolean;
   playbackEnded: boolean;
   currentFrame: number;
@@ -233,6 +237,7 @@ function createSideState(side: BattleSide) {
   });
   const view: SideViewState = reactive({
     sequence: "",
+    layerMode: "companion-front",
     playing: true,
     playbackEnded: false,
     currentFrame: 0,
@@ -269,6 +274,16 @@ function createSideState(side: BattleSide) {
     (v) => (v ? players[side]?.play() : players[side]?.pause()),
   );
 
+  watch(
+    () => view.layerMode,
+    (mode) => {
+      const player = players[side];
+      if (player && "setLayerMode" in player) {
+        player.setLayerMode(mode);
+      }
+    },
+  );
+
   return { loader, view };
 }
 
@@ -287,6 +302,11 @@ function state(side: BattleSide): ReturnType<typeof createSideState> {
 
 function sidePet(side: BattleSide): PetClip | null {
   return state(side).loader.pet.value;
+}
+
+function sideHasSpineCompanions(side: BattleSide): boolean {
+  const pet = sidePet(side);
+  return pet?.type === "spine" && (pet.clip.companions?.length ?? 0) > 0;
 }
 
 function sideLoading(side: BattleSide): boolean {
@@ -408,6 +428,7 @@ async function mountSidePlayer(side: BattleSide): Promise<void> {
       });
       player = p;
     } else {
+      st.view.layerMode = "companion-front";
       const p = new SpinePlayer();
       p.setOnFrameChange(onFrame);
       await p.mount(host, pet.clip, {
@@ -416,6 +437,7 @@ async function mountSidePlayer(side: BattleSide): Promise<void> {
         signal: controller.signal,
         mode: "fixed",
         transparent: true,
+        layerMode: st.view.layerMode,
       });
       player = p;
     }
@@ -736,6 +758,17 @@ onBeforeUnmount(() => {
                 >
                   {{ opt.label }}
                 </option>
+              </select>
+            </label>
+            <label v-if="sideHasSpineCompanions(side)" class="side-sequence">
+              <span>图层</span>
+              <select
+                v-model="state(side).view.layerMode"
+                :disabled="exporting"
+              >
+                <option value="companion-front">副层在前</option>
+                <option value="primary-front">主层在前</option>
+                <option value="companion-only">仅副层</option>
               </select>
             </label>
             <div class="side-transport">

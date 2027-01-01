@@ -76,7 +76,7 @@ const EXPECTED_EXPORTS = {
     ],
   },
   "swf-renderer": {
-    ".": ["SwfPlayer", "useHighPrecisionAtlasSampling"],
+    ".": ["SwfPlayer"],
   },
   "anim-export": {
     ".": [

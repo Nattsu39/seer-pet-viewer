@@ -240,8 +240,9 @@ function onRemoteSelect(entry: PetAnimIndexEntry, index: PetAnimIndex) {
           <code>{{ sharedMaterialBundleName }}</code>
         </p>
         <p class="drop-hint">
-          动画使用共享图集时，可同时选择或拖入主包和
-          <code>petanimpackage_share_assets_swf_{id}.bundle</code>。
+          资源被拆分时，可同时选择或拖入主包和对应的
+          <code>petanimpackage_share_assets_swf_{id}.bundle</code> 或
+          <code>pskilltimeline_spines_{id}_base</code>。
         </p>
       </template>
     </div>
@@ -257,6 +258,9 @@ function onRemoteSelect(entry: PetAnimIndexEntry, index: PetAnimIndex) {
             {{ pet.clip.atlasWidth }}×{{ pet.clip.atlasHeight }}
           </span>
           <span v-else>{{ pet.clip.animations.length }} 个动画</span>
+          <span v-if="pet.type === 'spine' && pet.clip.companions?.length">
+            {{ pet.clip.companions.length + 1 }} 个骨架层
+          </span>
           <span v-if="pet.type === 'swf'">{{ pet.clip.frameRate }} fps</span>
           <span v-if="materialCount > 0">共享材质 {{ materialCount }}</span>
           <span>解析 {{ parseMs }} ms</span>
@@ -280,6 +284,9 @@ function onRemoteSelect(entry: PetAnimIndexEntry, index: PetAnimIndex) {
           {{ pet.clip.atlasWidth }}×{{ pet.clip.atlasHeight }}
         </span>
         <span v-else>{{ pet.clip.animations.length }} 个动画</span>
+        <span v-if="pet.type === 'spine' && pet.clip.companions?.length">
+          {{ pet.clip.companions.length + 1 }} 个骨架层
+        </span>
         <span v-if="pet.type === 'swf'">{{ pet.clip.frameRate }} fps</span>
         <span v-if="materialCount > 0">共享材质 {{ materialCount }}</span>
         <span>解析 {{ parseMs }} ms</span>

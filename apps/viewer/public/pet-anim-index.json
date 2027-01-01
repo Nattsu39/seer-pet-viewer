@@ -44950,7 +44950,15 @@
       "name": "pskilltimeline_spines_1400901",
       "path": "5d175cadba40e4c10e195be0fc1610bd",
       "fileSize": 9824772,
-      "mirrored": true
+      "mirrored": true,
+      "companionBundles": [
+        {
+          "suffix": "base",
+          "name": "pskilltimeline_spines_1400901_base",
+          "path": "9fb8a418bc83bee3364708ec101f26a5",
+          "fileSize": 3150955
+        }
+      ]
     },
     {
       "id": 1400902,

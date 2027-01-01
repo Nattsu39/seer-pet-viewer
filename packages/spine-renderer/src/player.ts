@@ -5,9 +5,6 @@ import {
   type PlayResult,
 } from "@seer-pet-anim/anim-export/playback";
 import {
-  EventTimeline,
-  AnimationState,
-  AnimationStateData,
   AtlasAttachmentLoader,
   Skeleton,
   SkeletonBinary,
@@ -42,11 +39,30 @@ import type {
   BattleViewportLayout,
 } from "@seer-pet-anim/anim-export";
 import {
+  normalizeAtlasPagesAndRegions,
+  recomputeSkeletonAttachmentUvs,
+  type PagePixelSize,
+} from "./atlas-uv.js";
+import {
   computeSpineBattleExportCamera,
   computeSpineFixedCamera,
   type FixedPlacementTransform,
 } from "./battle-camera.js";
 import { computeSpineNativePixelsPerUnit } from "./export-dimensions.js";
+import {
+  applySpineSequencePose,
+  buildSpineSequencePlans,
+  collectSequencePlanMarkers,
+  type SpineLayerMode,
+  type SpineLayerRef,
+  type SpineSequencePlan,
+} from "./layer-timeline.js";
+import {
+  computeFallbackSkeletonBounds,
+  computeVisibleSkeletonBounds,
+  mergeSpineBounds,
+  type SpineBounds,
+} from "./visible-bounds.js";
 
 export interface SpinePlayerOptions {
   clock?: "auto" | "manual";
@@ -62,6 +78,8 @@ export interface SpinePlayerOptions {
    * （战斗布局左右两侧各一层）；背景色由宿主容器提供。
    */
   transparent?: boolean;
+  /** 含伴生骨架时的初始图层模式（默认 companion-front：副层叠在主层之上） */
+  layerMode?: SpineLayerMode;
 }
 
 export interface SpineCaptureOptions extends CaptureOptions {
@@ -78,6 +96,11 @@ export interface SpineCapturedFrame {
   pixels: Uint8Array;
   width: number;
   height: number;
+}
+
+interface MountedSpineLayer extends SpineLayerRef {
+  atlas: TextureAtlas;
+  usesPma: boolean;
 }
 
 function hexToGlColor(hex: number): [number, number, number, number] {
@@ -122,11 +145,13 @@ export class SpinePlayer {
   private canvas!: HTMLCanvasElement;
   private context!: ManagedWebGLRenderingContext;
   private renderer!: SceneRenderer;
-  private skeleton!: Skeleton;
-  private state!: AnimationState;
+  private layers: MountedSpineLayer[] = [];
+  private sequencePlans: SpineSequencePlan[] = [];
+  private currentPlan: SpineSequencePlan | null = null;
+  private activeLayerIndices: number[] = [];
+  private layerMode: SpineLayerMode = "companion-front";
   private clip: SpineClipData | null = null;
   private glTextures: GLTexture[] = [];
-  private atlas: TextureAtlas | null = null;
 
   private clock = new PlaybackClock();
   private captureClock: PlaybackClock | null = null;
@@ -156,12 +181,12 @@ export class SpinePlayer {
   private fixedTransform: FixedPlacementTransform | null = null;
   private boundsOffset = new Vector2();
   private boundsSize = new Vector2();
+  private boundsTemp: number[] = new Array<number>(8);
   private resizeObserver: ResizeObserver | null = null;
   private readonly screenScratch = new Vector3();
   private readonly screenScratch2 = new Vector3();
   private exportSuspended = false;
   private resizeAfterExport = false;
-  private usesPma = true;
 
   async mount(
     parent: HTMLElement,
@@ -178,6 +203,46 @@ export class SpinePlayer {
     }
   }
 
+  private mountLayer(
+    clip: SpineClipData,
+    kind: "primary" | "companion",
+    id: string,
+  ): MountedSpineLayer {
+    const usesPma = parseAtlasUsesPma(clip.atlasText);
+    GLTexture.DISABLE_UNPACK_PREMULTIPLIED_ALPHA_WEBGL = usesPma;
+
+    const atlas = new TextureAtlas(clip.atlasText);
+    const bitmapSizes = new Map<string, PagePixelSize>();
+    for (const page of atlas.pages) {
+      const bitmap = clip.textures.get(page.name);
+      if (!bitmap || bitmap.width <= 0 || bitmap.height <= 0) {
+        throw new Error(`缺少纹理页: ${page.name}`);
+      }
+      bitmapSizes.set(page.name, {
+        width: bitmap.width,
+        height: bitmap.height,
+      });
+    }
+    normalizeAtlasPagesAndRegions(atlas, bitmapSizes);
+    for (const page of atlas.pages) {
+      const bitmap = clip.textures.get(page.name)!;
+      const glTex = new GLTexture(this.context, bitmap);
+      glTex.setFilters(page.minFilter, page.magFilter);
+      page.setTexture(glTex);
+      this.glTextures.push(glTex);
+    }
+
+    const attachmentLoader = new AtlasAttachmentLoader(atlas);
+    const binary = new SkeletonBinary(attachmentLoader);
+    binary.scale = clip.scale;
+    const skeletonData = binary.readSkeletonData(clip.skeletonBytes);
+    recomputeSkeletonAttachmentUvs(skeletonData);
+    const skeleton = new Skeleton(skeletonData);
+    skeleton.setToSetupPose();
+
+    return { kind, id, skeleton, atlas, usesPma };
+  }
+
   private async mountInternal(
     parent: HTMLElement,
     clip: SpineClipData,
@@ -191,6 +256,7 @@ export class SpinePlayer {
     this.backgroundColor = options.backgroundColor ?? 0x1a1a2e;
     this.mountMode = options.mode ?? "fit";
     this.transparentBackground = options.transparent ?? false;
+    this.layerMode = options.layerMode ?? "companion-front";
 
     this.canvas = document.createElement("canvas");
     this.canvas.style.display = "block";
@@ -206,40 +272,23 @@ export class SpinePlayer {
     });
     this.renderer = new SceneRenderer(this.canvas, this.context);
     upgradeSpineBatcherPrecision(this.renderer, this.context);
-    const usesPma = parseAtlasUsesPma(clip.atlasText);
-    this.usesPma = usesPma;
-    this.renderer.skeletonRenderer.premultipliedAlpha = usesPma;
-    GLTexture.DISABLE_UNPACK_PREMULTIPLIED_ALPHA_WEBGL = usesPma;
 
-    this.atlas = new TextureAtlas(clip.atlasText);
-    for (const page of this.atlas.pages) {
-      const bitmap = clip.textures.get(page.name);
-      if (!bitmap || bitmap.width <= 0 || bitmap.height <= 0) {
-        throw new Error(`缺少纹理页: ${page.name}`);
-      }
-      page.width = bitmap.width;
-      page.height = bitmap.height;
-      const glTex = new GLTexture(this.context, bitmap);
-      glTex.setFilters(page.minFilter, page.magFilter);
-      page.setTexture(glTex);
-      this.glTextures.push(glTex);
+    const primaryLayer = this.mountLayer(clip, "primary", "primary");
+    this.layers = [primaryLayer];
+    for (const companion of clip.companions ?? []) {
+      this.layers.push(
+        this.mountLayer(companion.clip, "companion", companion.id),
+      );
     }
-
-    const attachmentLoader = new AtlasAttachmentLoader(this.atlas);
-    const binary = new SkeletonBinary(attachmentLoader);
-    binary.scale = clip.scale;
-    const skeletonData = binary.readSkeletonData(clip.skeletonBytes);
-    this.skeleton = new Skeleton(skeletonData);
-    this.skeleton.setToSetupPose();
-
-    const stateData = new AnimationStateData(skeletonData);
-    stateData.defaultMix = clip.defaultMix;
-    this.state = new AnimationState(stateData);
+    this.renderer.skeletonRenderer.premultipliedAlpha = primaryLayer.usesPma;
+    this.sequencePlans = buildSpineSequencePlans(this.layers);
 
     const defaultAnim =
       clip.animations.find((a) => a === "await" || a === "standby") ??
+      this.sequencePlans.find((p) => p.name === "await" || p.name === "standby")
+        ?.name ??
       clip.animations[0] ??
-      skeletonData.animations[0]?.name;
+      this.sequencePlans[0]?.name;
     if (defaultAnim) {
       this.setSequence(defaultAnim);
     }
@@ -262,22 +311,42 @@ export class SpinePlayer {
     this.onFrameChange = undefined;
     cancelAnimationFrame(this.rafId);
     this.resizeObserver?.disconnect();
-    this.state?.clearTracks();
     this.renderer?.dispose();
     for (const tex of this.glTextures) tex.dispose();
     this.glTextures = [];
     // Page textures were disposed above; atlas.dispose would dispose them twice.
-    this.atlas = null;
+    this.layers = [];
+    this.sequencePlans = [];
+    this.currentPlan = null;
+    this.activeLayerIndices = [];
     this.canvas?.remove();
     this.context?.gl.getExtension("WEBGL_lose_context")?.loseContext();
     this.onViewportChange = undefined;
     // Drop disposed scene references, including borrowed atlas bitmaps on attachments.
-    this.skeleton = undefined!;
-    this.state = undefined!;
     this.renderer = undefined!;
     this.context = undefined!;
     this.canvas = undefined!;
     this.clip = null;
+  }
+
+  hasCompanionLayers(): boolean {
+    return this.layers.length > 1;
+  }
+
+  getLayerMode(): SpineLayerMode {
+    return this.layerMode;
+  }
+
+  setLayerMode(mode: SpineLayerMode): void {
+    if (this.layerMode === mode) return;
+    this.layerMode = mode;
+    if (!this.clip || this.destroyed || !this.currentPlan) return;
+    this.applyPose(this.clock.time);
+    this.updateBounds();
+    this.fitToView();
+    if (!this.manual && !this.exportSuspended) {
+      this.render();
+    }
   }
 
   setOnFrameChange(cb: (frame: number, total: number) => void): void {
@@ -300,12 +369,14 @@ export class SpinePlayer {
     this.selectSequence(name);
   }
 
+  private findPlan(name: string): SpineSequencePlan | undefined {
+    return this.sequencePlans.find((plan) => plan.name === name);
+  }
+
   private selectSequence(name: string): boolean {
     if (!this.clip || this.destroyed) return false;
-    const anim =
-      this.skeleton.data.findAnimation(name) ??
-      this.skeleton.data.animations.find((a) => a.name === name);
-    if (!anim) return false;
+    const plan = this.findPlan(name);
+    if (!plan) return false;
 
     const wasPlaying = this.playing;
     if (
@@ -315,10 +386,8 @@ export class SpinePlayer {
     )
       return false;
     this.clock.playing = wasPlaying;
-    this.state.clearTracks();
-    this.skeleton.setToSetupPose();
-    this.state.setAnimation(0, anim.name, this.loop);
-    this.frameCount = Math.max(1, Math.ceil(anim.duration * SPINE_PREVIEW_FPS));
+    this.currentPlan = plan;
+    this.frameCount = Math.max(1, Math.ceil(plan.duration * SPINE_PREVIEW_FPS));
     this.frameIndex = 0;
     this.applyPose(0);
     this.updateBounds();
@@ -341,8 +410,6 @@ export class SpinePlayer {
   setLoop(loop: boolean): void {
     this.clock.loop = loop;
     this.loop = loop;
-    const entry = this.state.getCurrent(0);
-    if (entry) entry.loop = loop;
   }
 
   setSpeed(speed: number): void {
@@ -359,25 +426,14 @@ export class SpinePlayer {
   }
 
   getSequences(): AnimationSequence[] {
-    return (
-      this.skeleton?.data.animations.map((anim) => ({
-        name: anim.name,
-        duration: anim.duration,
-        playable: Number.isFinite(anim.duration) && anim.duration >= 0,
-        markers: anim.timelines
-          .flatMap((timeline) =>
-            timeline instanceof EventTimeline
-              ? timeline.events.map((event) => ({
-                  name: event.data.name,
-                  time: event.time,
-                  data: event,
-                }))
-              : [],
-          )
-          .sort((a, b) => a.time - b.time),
-      })) ?? []
-    );
+    return this.sequencePlans.map((plan) => ({
+      name: plan.name,
+      duration: plan.duration,
+      playable: Number.isFinite(plan.duration) && plan.duration >= 0,
+      markers: collectSequencePlanMarkers(plan),
+    }));
   }
+
   playSequence(name: string, options: { loop?: boolean } = {}): PlayResult {
     if (this.destroyed) return { ok: false, reason: "destroyed" };
     const seq = this.getSequences().find((item) => item.name === name);
@@ -392,21 +448,26 @@ export class SpinePlayer {
     this.play();
     return { ok: true, playbackId: this.clock.playbackId };
   }
+
   subscribe(listener: (event: PlaybackEvent) => void): () => void {
     return this.clock.subscribe(listener);
   }
+
   cancel(): void {
     this.captureClock?.cancel();
     this.clock.cancel();
     this.playing = this.clock.playing;
   }
+
   getTime(): number {
     return this.clock.time;
   }
+
   seek(seconds: number): void {
     this.clock.seek(seconds);
     this.sampleClock();
   }
+
   advance(seconds: number): void {
     const time = this.clock.time,
       id = this.clock.playbackId;
@@ -419,8 +480,9 @@ export class SpinePlayer {
     )
       this.sampleClock();
   }
+
   private sampleClock(): void {
-    if (!this.clip || !this.state.getCurrent(0)) return;
+    if (!this.clip || !this.currentPlan) return;
     this.applyPose(this.clock.time);
     this.frameIndex = Math.min(
       this.frameCount - 1,
@@ -428,14 +490,15 @@ export class SpinePlayer {
     );
     this.emitFrame();
   }
+
   draw(): void {
     if (!this.destroyed && !this.exportSuspended && this.clip) this.render();
   }
 
   getSequenceFrameCount(name: string): number {
-    const anim = this.skeleton?.data.findAnimation(name);
-    if (!anim) return 0;
-    return Math.max(1, Math.ceil(anim.duration * SPINE_PREVIEW_FPS));
+    const plan = this.findPlan(name);
+    if (!plan) return 0;
+    return Math.max(1, Math.ceil(plan.duration * SPINE_PREVIEW_FPS));
   }
 
   getExportFps(): number {
@@ -445,13 +508,13 @@ export class SpinePlayer {
   async *captureFrames(
     options: SpineCaptureOptions,
   ): AsyncGenerator<SpineCapturedFrame> {
-    if (!this.clip || !this.skeleton) return;
-    const anim = this.skeleton.data.findAnimation(options.sequence);
-    if (!anim) return;
+    if (!this.clip || this.layers.length === 0) return;
+    const plan = this.findPlan(options.sequence);
+    if (!plan) return;
 
     if (this.captureClock) throw new Error("Capture already in progress");
     const wasPlaying = this.playing;
-    const savedSequence = this.state.getCurrent(0)?.animation?.name;
+    const savedSequence = this.currentPlan?.name;
     const savedFrame = this.frameIndex;
     const savedBg = this.backgroundColor;
     const savedUserZoom = this.userZoom;
@@ -459,7 +522,7 @@ export class SpinePlayer {
     const savedCameraY = this.cameraY;
     const savedCanvasW = this.canvas.width;
     const savedCanvasH = this.canvas.height;
-    const savedScaleX = this.skeleton.scaleX;
+    const savedScaleXs = this.layers.map((layer) => layer.skeleton.scaleX);
 
     const playbackClock = this.clock;
     this.captureClock = playbackClock;
@@ -476,7 +539,9 @@ export class SpinePlayer {
           this.selectSequence(options.sequence);
         }
       } else {
-        const refName = resolveReferenceSequence(this.clip.animations);
+        const refName = resolveReferenceSequence(
+          this.sequencePlans.map((item) => item.name),
+        );
         const refFrameTotal = this.getSequenceFrameCount(refName);
         if (refFrameTotal <= 0) return;
 
@@ -540,14 +605,17 @@ export class SpinePlayer {
       this.syncExportViewport(layout.width, layout.height);
       if (battleLayout) {
         this.applyBattleExportCamera(battleLayout);
-        this.skeleton.scaleX = battleLayout.pixelsPerUnitX < 0 ? -1 : 1;
+        const scaleX = battleLayout.pixelsPerUnitX < 0 ? -1 : 1;
+        for (const layer of this.layers) {
+          layer.skeleton.scaleX = scaleX;
+        }
       } else {
         this.applyExportCamera(bounds, layout.pixelsPerUnitX);
       }
 
       const renderFrame = (i: number) => {
         this.frameIndex = i;
-        this.applyPose(i / SPINE_PREVIEW_FPS);
+        this.applyPose(i / SPINE_PREVIEW_FPS, false);
         this.renderExport();
         return {
           pixels: this.readExportPixels(layout.width, layout.height),
@@ -581,7 +649,9 @@ export class SpinePlayer {
             );
           }
           this.renderer.resize(ResizeMode.Expand);
-          this.skeleton.scaleX = savedScaleX;
+          for (let i = 0; i < this.layers.length; i++) {
+            this.layers[i]!.skeleton.scaleX = savedScaleXs[i] ?? 1;
+          }
           this.userZoom = savedUserZoom;
           this.cameraX = savedCameraX;
           this.cameraY = savedCameraY;
@@ -590,10 +660,7 @@ export class SpinePlayer {
           } else {
             this.updateCamera(false);
           }
-          if (
-            savedSequence &&
-            savedSequence !== this.state.getCurrent(0)?.animation?.name
-          ) {
+          if (savedSequence && savedSequence !== this.currentPlan?.name) {
             this.selectSequence(savedSequence);
           }
           this.frameIndex = savedFrame;
@@ -644,8 +711,11 @@ export class SpinePlayer {
       scale: { ...scale },
     };
     if (this.exportSuspended) return;
-    this.skeleton.scaleX = scale.x < 0 ? -1 : 1;
-    this.skeleton.updateWorldTransform();
+    const scaleX = scale.x < 0 ? -1 : 1;
+    for (const layer of this.layers) {
+      layer.skeleton.scaleX = scaleX;
+      layer.skeleton.updateWorldTransform();
+    }
     if (!this.manual) this.render();
   }
 
@@ -776,17 +846,67 @@ export class SpinePlayer {
     return { x: offset.x - origin.x, y: offset.y - origin.y };
   }
 
-  private applyPose(time: number): void {
-    const entry = this.state.getCurrent(0);
-    if (!entry) return;
-    this.skeleton.setToSetupPose();
-    entry.trackTime = time;
-    this.state.apply(this.skeleton);
-    this.skeleton.updateWorldTransform();
+  private activeSkeletons(): Skeleton[] {
+    const out: Skeleton[] = [];
+    for (const index of this.activeLayerIndices) {
+      const layer = this.layers[index];
+      if (layer) out.push(layer.skeleton);
+    }
+    return out;
+  }
+
+  private applyPose(time: number, loop = this.loop): void {
+    if (!this.currentPlan) return;
+    this.activeLayerIndices = applySpineSequencePose(
+      this.layers,
+      this.currentPlan,
+      time,
+      this.layerMode,
+      loop,
+    );
   }
 
   private updateBounds(): void {
-    this.skeleton.getBounds(this.boundsOffset, this.boundsSize);
+    const plan = this.currentPlan;
+    if (!plan) return;
+    const currentTime = this.clock.time;
+    const skeletonsAtCurrent = this.activeSkeletons();
+    let bounds: SpineBounds | null = computeVisibleSkeletonBounds(
+      skeletonsAtCurrent,
+      this.boundsTemp,
+    );
+
+    // 若首帧全透明（如 appear / 独立 _base）或含伴生叠加层（召唤体在后半段显现），
+    // 在整段序列上均匀采样并合并可见包围盒，避免取景裁切或零尺寸。
+    const needsMultiSample =
+      bounds === null ||
+      (plan.hasCompanion && this.activeLayerIndices.length > 1);
+    if (needsMultiSample && plan.duration > 0) {
+      const sampleSteps = 16;
+      for (let i = 0; i <= sampleSteps; i++) {
+        const sampleTime = (plan.duration * i) / sampleSteps;
+        this.applyPose(sampleTime, false);
+        bounds = mergeSpineBounds(
+          bounds,
+          computeVisibleSkeletonBounds(this.activeSkeletons(), this.boundsTemp),
+        );
+      }
+      this.applyPose(currentTime);
+    }
+
+    if (!bounds) {
+      bounds = computeFallbackSkeletonBounds(
+        this.activeSkeletons(),
+        this.boundsTemp,
+      );
+    }
+    if (!bounds) {
+      this.boundsOffset.set(0, 0);
+      this.boundsSize.set(1, 1);
+      return;
+    }
+    this.boundsOffset.set(bounds.minX, bounds.minY);
+    this.boundsSize.set(bounds.maxX - bounds.minX, bounds.maxY - bounds.minY);
   }
 
   private updateCamera(resetPosition: boolean): void {
@@ -847,39 +967,27 @@ export class SpinePlayer {
   private async computeSequenceBounds(
     frameTotal: number,
     signal?: AbortSignal,
-  ): Promise<{
-    minX: number;
-    minY: number;
-    maxX: number;
-    maxY: number;
-  }> {
-    const offset = new Vector2();
-    const size = new Vector2();
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
+  ): Promise<SpineBounds> {
+    let bounds: SpineBounds | null = null;
     for (let i = 0; i < frameTotal; i++) {
       throwIfAborted(signal);
       if (signal && i % 8 === 0) await yieldCaptureTask(signal);
-      this.applyPose(i / SPINE_PREVIEW_FPS);
-      this.skeleton.updateWorldTransform();
-      this.skeleton.getBounds(offset, size);
-      minX = Math.min(minX, offset.x);
-      minY = Math.min(minY, offset.y);
-      maxX = Math.max(maxX, offset.x + size.x);
-      maxY = Math.max(maxY, offset.y + size.y);
+      this.applyPose(i / SPINE_PREVIEW_FPS, false);
+      bounds = mergeSpineBounds(
+        bounds,
+        computeVisibleSkeletonBounds(this.activeSkeletons(), this.boundsTemp),
+      );
     }
-    if (!Number.isFinite(minX)) {
-      return { minX: 0, minY: 0, maxX: 1, maxY: 1 };
+    if (!bounds) {
+      bounds = computeFallbackSkeletonBounds(
+        this.activeSkeletons(),
+        this.boundsTemp,
+      );
     }
-    return { minX, minY, maxX, maxY };
+    return bounds ?? { minX: 0, minY: 0, maxX: 1, maxY: 1 };
   }
 
-  private applyExportCamera(
-    bounds: { minX: number; minY: number; maxX: number; maxY: number },
-    pixelsPerUnit: number,
-  ): void {
+  private applyExportCamera(bounds: SpineBounds, pixelsPerUnit: number): void {
     const { camera } = this.renderer;
     const bw = bounds.maxX - bounds.minX || 1;
     const bh = bounds.maxY - bounds.minY || 1;
@@ -901,6 +1009,17 @@ export class SpinePlayer {
     this.renderer.camera.setViewport(width, height);
   }
 
+  private drawActiveLayers(): void {
+    this.renderer.begin();
+    for (const index of this.activeLayerIndices) {
+      const layer = this.layers[index];
+      if (!layer) continue;
+      this.renderer.skeletonRenderer.premultipliedAlpha = layer.usesPma;
+      this.renderer.drawSkeleton(layer.skeleton, layer.usesPma);
+    }
+    this.renderer.end();
+  }
+
   private renderExport(): void {
     this.syncExportViewport(this.canvas.width, this.canvas.height);
     const gl = this.context.gl;
@@ -911,9 +1030,7 @@ export class SpinePlayer {
       gl.clearColor(r, g, b, a);
     }
     gl.clear(gl.COLOR_BUFFER_BIT);
-    this.renderer.begin();
-    this.renderer.drawSkeleton(this.skeleton, this.usesPma);
-    this.renderer.end();
+    this.drawActiveLayers();
   }
 
   private readExportPixels(width: number, height: number): Uint8Array {
@@ -961,9 +1078,7 @@ export class SpinePlayer {
     }
     gl.clear(gl.COLOR_BUFFER_BIT);
 
-    this.renderer.begin();
-    this.renderer.drawSkeleton(this.skeleton, this.usesPma);
-    this.renderer.end();
+    this.drawActiveLayers();
   }
 
   /** fixed 模式：按当前画布尺寸重算相机（position 为 CSS 像素，pixelRatio 换算到 backing store） */

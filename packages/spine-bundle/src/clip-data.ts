@@ -2,6 +2,7 @@ import type {
   ParsedSpineBundle,
   SpineClipData,
   SpineClipJson,
+  SpineCompanionClip,
 } from "./types.js";
 import { scaleSpineAtlasText } from "./atlas-scale.js";
 import {
@@ -107,6 +108,36 @@ export async function loadSpineClipPackage(
   };
 }
 
+/** 将同精灵的伴生 Spine 骨架挂载到主包，并合并去重动作列表 */
+export function attachSpineCompanions(
+  primary: SpineClipData,
+  companions: SpineCompanionClip[],
+): SpineClipData {
+  if (companions.length === 0) return primary;
+  const mergedCompanions = [...(primary.companions ?? []), ...companions];
+  const animations: string[] = [];
+  const seen = new Set<string>();
+  const pushAnim = (name: string) => {
+    if (seen.has(name)) return;
+    seen.add(name);
+    animations.push(name);
+  };
+  for (const name of primary.animations) pushAnim(name);
+  for (const companion of mergedCompanions) {
+    for (const name of companion.clip.animations) pushAnim(name);
+  }
+  const petId =
+    primary.petId ||
+    mergedCompanions.find((item) => item.clip.petId > 0)?.clip.petId ||
+    0;
+  return {
+    ...primary,
+    petId,
+    animations,
+    companions: mergedCompanions,
+  };
+}
+
 export function closeSpineClipData(clip: SpineClipData): void {
   for (const bitmap of clip.textures.values()) {
     if (bitmap.width > 0 && bitmap.height > 0) {
@@ -115,6 +146,12 @@ export function closeSpineClipData(clip: SpineClipData): void {
   }
   clip.textures.clear();
   clip.skeletonBytes = new Uint8Array(0);
+  if (clip.companions) {
+    for (const companion of clip.companions) {
+      closeSpineClipData(companion.clip);
+    }
+    clip.companions = undefined;
+  }
 }
 
 export function parsedSpineToJson(data: ParsedSpineBundle): SpineClipJson {

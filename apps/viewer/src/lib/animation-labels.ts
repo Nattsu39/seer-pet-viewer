@@ -11,5 +11,12 @@ export const ANIMATION_LABELS: Record<string, string> = {
 };
 
 export function getAnimationLabel(key: string): string {
-  return ANIMATION_LABELS[key] ?? key;
+  const exact = ANIMATION_LABELS[key];
+  if (exact) return exact;
+  const numbered = key.match(/^([a-z]+)(\d+)$/i);
+  if (numbered) {
+    const base = ANIMATION_LABELS[numbered[1]!.toLowerCase()];
+    if (base) return `${base} ${numbered[2]}`;
+  }
+  return key;
 }

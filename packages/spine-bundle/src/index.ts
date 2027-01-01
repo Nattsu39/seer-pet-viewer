@@ -12,6 +12,7 @@ export {
 export {
   parsedSpineToJson,
   buildSpineClipData,
+  attachSpineCompanions,
   closeSpineClipData,
   loadSpineClipPackage,
 } from "./clip-data.js";

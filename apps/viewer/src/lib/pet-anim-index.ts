@@ -6,11 +6,22 @@ export interface PetAnimSharedBundle {
   mirrored?: boolean;
 }
 
+export interface PetAnimCompanionBundle {
+  suffix: string;
+  name: string;
+  path: string;
+  fileSize: number;
+  /** ≥5 MB 且已上传至 GitHub 图床 */
+  mirrored?: boolean;
+}
+
 export interface PetAnimIndexEntry {
   id: number;
   kind: "swf" | "spine";
   variant?: "small";
   sharedAtlas?: string;
+  /** 同 ID 拆分的 Spine 伴生包（如 pskilltimeline_spines_1400901_base） */
+  companionBundles?: PetAnimCompanionBundle[];
   name: string;
   path: string;
   fileSize: number;
