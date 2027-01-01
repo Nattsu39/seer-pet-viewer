@@ -1,5 +1,35 @@
 # @seer-pet-anim/spine-renderer
 
+## 0.4.0
+
+### Minor Changes
+
+- f0bc1a5: 支持导出动画为 MP4，并为导出捕获新增取消支持与状态保护：
+
+  - `@seer-pet-anim/anim-export` 新增 `format: "mp4"` 导出（基于浏览器原生 WebCodecs H.264 编码与 `mediabunny` 封装），导出 `checkMp4Support` 与 `Mp4Support`、`ImageExportFormat` 类型。
+  - `CaptureOptions` 新增 `signal?: AbortSignal`，`ExportProgress.phase` 扩展支持 `"prepare"`、`"mux"` 与 `"complete"` 阶段；中途取消时安全终止并清理资源，避免返回不完整文件。
+  - `SpinePlayer` 与 `SwfPlayer` 的 `captureFrames` 支持 `AbortSignal` 取消，导出期间锁定播放、序列切换与视口交互，并在导出结束或实例销毁后安全恢复状态。
+
+- f0bc1a5: 支持拆分伴生 Spine 骨架包并修复非 2 次幂图集 UV 错位：
+
+  - `@seer-pet-anim/spine-bundle` 在 `SpineClipData` 中新增可选 `companions` 字段，导出 `attachSpineCompanions` 与 `SpineCompanionClip` 类型用于合并同精灵拆分的伴生骨架及其动作列表，`closeSpineClipData` 同步递归释放伴生资源。
+  - `@seer-pet-anim/spine-renderer` 支持主骨架与伴生骨架的多层联动渲染、伴生独占动作与主骨架协同起手/待机编排以及跨帧可见包围盒采样；导出 `SpineLayerMode` 类型，并在 `SpinePlayer` 新增 `hasCompanionLayers`、`getLayerMode` 与 `setLayerMode` 方法。
+  - 修复 Unity 将非 2 次幂（NPOT）原图重采样为 2 次幂 `Texture2D` 后，Spine 图集区域与网格 UV 发生偏移或拉伸的问题，并补齐 `rotate:270` 图集区域的 UV 计算。
+
+### Patch Changes
+
+- 241f25b: 提升移动端精灵动画清晰度：
+
+  - SWF 渲染器不再按图集尺寸（>2048）退回 mediump 采样，改为在设备支持片元 highp 时全部使用 highp；仅 WebGL1 无 highp 设备回退 legacy mediump，并移除不再需要的 `SWF_HIGH_PRECISION_ATLAS_MAX_SIDE` 与 `useHighPrecisionAtlasSampling` 导出。片元精度不占纹理显存，不会加剧 OOM。
+  - Spine 渲染器将 spine-webgl 内置片元着色器的 mediump 改为支持时使用 highp，改善移动端大图集 UV 插值精度。
+  - 查看器移除“移动端大图集可能模糊”的提示，因为大图集已不再使用低精度采样。
+
+- Updated dependencies [f0bc1a5]
+- Updated dependencies [f0bc1a5]
+- Updated dependencies [f0bc1a5]
+  - @seer-pet-anim/anim-export@0.4.0
+  - @seer-pet-anim/spine-bundle@0.4.0
+
 ## 0.3.2
 
 ### Patch Changes

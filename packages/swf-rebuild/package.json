@@ -1,6 +1,6 @@
 {
   "name": "@seer-pet-anim/swf-rebuild",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Rebuild Flash pet timelines from Unity FlashTools animation bundles",
   "type": "module",
   "license": "MIT",
