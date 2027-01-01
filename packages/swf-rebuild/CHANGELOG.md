@@ -1,5 +1,12 @@
 # @seer-pet-anim/swf-rebuild
 
+## 0.3.0
+
+### Minor Changes
+
+- f0bc1a5: 补齐 SWF 混合模式导出支持，新增 `Layer`、`Multiply`、`Darken`、`Difference`、`Invert` 材质映射，并更新 grab 模式导出差异提示。
+- f0bc1a5: 支持嵌套及重叠交集的模板遮罩（stencil mask，深度 1~255）导出。通过将内层遮罩封装为单帧 `DefineSprite` 并支持非 LIFO 重叠区间的拆封与重开，解决此前仅支持单层遮罩导致复杂遮罩动画导出失败的问题。
+
 ## 0.2.1
 
 ### Patch Changes
