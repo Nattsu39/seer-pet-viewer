@@ -11,10 +11,6 @@ export {
   type SwfEmbeddingContext,
 } from "./embedding.js";
 export type { SwfGrabStats } from "./grab-capture.js";
-export {
-  SWF_HIGH_PRECISION_ATLAS_MAX_SIDE,
-  useHighPrecisionAtlasSampling,
-} from "./swf-shader.js";
 
 export type {
   AnimationSequence,

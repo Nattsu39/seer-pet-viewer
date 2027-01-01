@@ -9,6 +9,10 @@ const props = defineProps<{
   disabled?: boolean;
   compact?: boolean;
 }>();
+
+const emit = defineEmits<{
+  "exporting-change": [exporting: boolean];
+}>();
 const LARGE_BUNDLE_BYTES = 15 * 1024 * 1024;
 const scale = ref<number | string>(1);
 const exporting = ref(false);
@@ -57,7 +61,12 @@ watch(
   { immediate: true },
 );
 
-onBeforeUnmount(() => controller?.abort());
+watch(exporting, (value) => emit("exporting-change", value));
+
+onBeforeUnmount(() => {
+  controller?.abort();
+  if (exporting.value) emit("exporting-change", false);
+});
 
 async function exportSwf(): Promise<void> {
   const pet = props.pet;

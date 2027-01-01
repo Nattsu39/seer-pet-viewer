@@ -1,19 +1,30 @@
 import { describe, expect, it } from "vitest";
-import {
-  SWF_HIGH_PRECISION_ATLAS_MAX_SIDE,
-  useHighPrecisionAtlasSampling,
-} from "./swf-shader.js";
+import { supportsHighPrecisionFragmentShader } from "./swf-shader.js";
 
-describe("useHighPrecisionAtlasSampling", () => {
-  it("enables highp for atlas sides up to 2048", () => {
-    expect(SWF_HIGH_PRECISION_ATLAS_MAX_SIDE).toBe(2048);
-    expect(useHighPrecisionAtlasSampling(2048, 1024)).toBe(true);
-    expect(useHighPrecisionAtlasSampling(1024, 2048)).toBe(true);
+function createGl(highFloatPrecision: number): WebGLRenderingContext {
+  return {
+    FRAGMENT_SHADER: 0x8b30,
+    HIGH_FLOAT: 0x8df2,
+    getShaderPrecisionFormat: () => ({
+      precision: highFloatPrecision,
+      rangeMin: 0,
+      rangeMax: 0,
+    }),
+  } as unknown as WebGLRenderingContext;
+}
+
+describe("supportsHighPrecisionFragmentShader", () => {
+  it("returns true when fragment highp is available", () => {
+    expect(supportsHighPrecisionFragmentShader(createGl(23))).toBe(true);
   });
 
-  it("uses legacy mediump for larger atlas or tile sizes", () => {
-    expect(useHighPrecisionAtlasSampling(2049, 1024)).toBe(false);
-    expect(useHighPrecisionAtlasSampling(4096, 4096)).toBe(false);
-    expect(useHighPrecisionAtlasSampling(8192, 8192)).toBe(false);
+  it("returns false when fragment highp is unavailable", () => {
+    expect(supportsHighPrecisionFragmentShader(createGl(0))).toBe(false);
+  });
+
+  it("returns false when getShaderPrecisionFormat is missing", () => {
+    expect(
+      supportsHighPrecisionFragmentShader({} as WebGLRenderingContext),
+    ).toBe(false);
   });
 });
