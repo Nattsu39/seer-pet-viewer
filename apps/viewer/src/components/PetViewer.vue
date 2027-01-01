@@ -735,7 +735,7 @@ defineExpose({ fitView });
           </section>
 
           <SwfExportControls
-            v-else
+            v-else-if="!isMobile"
             :pet="pet"
             :disabled="exporting"
             :compact="toolbarPosition === 'bottom'"

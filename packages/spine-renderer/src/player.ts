@@ -271,6 +271,7 @@ export class SpinePlayer {
       preserveDrawingBuffer: true,
     });
     this.renderer = new SceneRenderer(this.canvas, this.context);
+    upgradeSpineBatcherPrecision(this.renderer, this.context);
 
     const primaryLayer = this.mountLayer(clip, "primary", "primary");
     this.layers = [primaryLayer];
